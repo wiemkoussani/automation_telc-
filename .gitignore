@@ -1,0 +1,11 @@
+# Dépendances et fichiers générés
+node_modules/
+.wrangler/
+*.zip
+
+# Données personnelles et secrets : ne jamais publier
+tedo-assistant/data/
+.dev.vars
+.env
+*.pem
+id_*

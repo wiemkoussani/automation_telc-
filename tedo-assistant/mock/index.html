@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>TEDO (DÉMO locale)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body{font-family:system-ui,sans-serif;margin:0;color:#111}
+  .demo{background:#fef3c7;color:#92400e;text-align:center;padding:6px;font-size:13px}
+  header{display:flex;justify-content:space-between;align-items:center;padding:12px 40px;border-bottom:1px solid #eee}
+  main{max-width:680px;margin:24px auto;padding:0 16px}
+  .card{border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin:12px 0}
+  .btn{background:#1d4ed8;color:#fff;border:0;border-radius:6px;padding:9px 18px;font-size:15px;cursor:pointer;text-decoration:none;display:inline-block}
+  .btn-secondary{background:#fff;color:#111;border:1px solid #ddd}
+  .choice{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}
+  .choice button{border:1px solid #ddd;background:#fff;border-radius:8px;padding:10px 14px;cursor:pointer;text-align:left;flex:1}
+  .choice button.sel{border-color:#1d4ed8;background:#eff6ff}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  label{font-size:13px;display:block;margin-bottom:4px}
+  input:not([type=checkbox]),select{width:100%;box-sizing:border-box;padding:8px;border:1px solid #ddd;border-radius:6px;font-size:14px}
+  .err{color:#b91c1c;font-size:13px}
+  .drop{border:2px dashed #ccc;border-radius:8px;padding:16px;text-align:center;color:#666;cursor:pointer}
+  .row{display:flex;justify-content:space-between;margin-top:20px}
+  .hidden{display:none!important}
+  .picker{position:relative}
+  .picker .list{position:absolute;left:0;right:0;top:100%;background:#fff;border:1px solid #ddd;z-index:5;max-height:200px;overflow:auto}
+  .picker .list button{display:block;width:100%;text-align:left;border:0;background:#fff;padding:6px 10px;cursor:pointer}
+  .toast{position:fixed;bottom:60px;right:20px;background:#111;color:#fff;padding:12px 16px;border-radius:8px;z-index:9}
+  .stepper{display:flex;gap:14px;font-size:12px;color:#888;margin-bottom:14px}.stepper .on{color:#1d4ed8;font-weight:700}
+</style>
+</head>
+<body>
+<div class="demo">⚠️ SITE DE DÉMONSTRATION LOCAL : copie d'entraînement, rien n'est envoyé à TEDO.</div>
+<header><b style="font-size:22px">TEDO</b><span id="nav"></span></header>
+<main id="app"></main>
+<script>
+// Copie de démonstration construite d'après le code réel de tedo.app (identifiants, libellés, étapes).
+const app = document.getElementById('app');
+const logged = () => localStorage.getItem('demoLogged') === '1';
+const COUNTRIES = ['Tunisie','Turquie','Algérie','Maroc','France','Allemagne','Libye','Égypte','Belgique','Suisse'];
+document.getElementById('nav').innerHTML = logged() ? '<a href="#">Mon espace</a>' : '<a href="/mock/auth/login">Connexion</a>';
+const S = window.__state = { level:'', type:'', previousExamDate:'', previousExamId:'', slip:'', firstName:'', lastName:'', email:'', verified: logged(),
+  gender:'', phoneNumber:'', birthDate:'', city:'', country:'', placeOfBirth:'', birthCountry:'', documentType:'', passportNumber:'', passportExpDate:'', birthCertIssueDate:'', document:'',
+  acceptConditions:false, acceptConditions1:false, acceptConditions2:false, acceptConditions3:false };
+const P = location.pathname;
+
+function toast(t){ const e=document.createElement('div'); e.className='toast'; e.textContent=t; document.body.appendChild(e); setTimeout(()=>e.remove(),20000); }
+
+async function home(){
+  app.innerHTML = `<h1>Pré-inscription à l'examen telc B1 / B2</h1><h4>SESSIONS DISPONIBLES</h4><div id="s">…</div>`;
+  const list = await (await fetch('/mock-api/web-api/open-sessions')).json();
+  document.getElementById('s').innerHTML = list.length ? list.map(s => `<div class="card"><b>${s.name}</b><br>Choisissez une épreuve<br><br>
+    <a class="btn" href="/mock/registration/${s.id}?level=B1&type=FULL">Choisir cette session</a></div>`).join('')
+    : `<p>📋 Aucune session disponible pour le moment.</p>`;
+}
+function login(){
+  app.innerHTML = `<h2>Connexion</h2><p>Démo : un clic suffit.</p><button class="btn" id="l">Se connecter</button>`;
+  document.getElementById('l').onclick = () => { localStorage.setItem('demoLogged','1'); location.href='/mock/'; };
+}
+
+// ---------------- assistant d'inscription ----------------
+const STEPS = logged() ? ['exam','info','documents','review'] : ['exam','email','info','documents','review'];
+let cur = 0, showErr = false;
+const q = new URLSearchParams(location.search);
+if (['B1','B2'].includes(q.get('level'))) { S.level = q.get('level'); if (['FULL','ORAL','WRITTEN'].includes(q.get('type'))) S.type = q.get('type'); }
+
+function stepper(){ const L={exam:'Examen',email:'E-mail',info:'Infos perso.',documents:'Documents',review:'Récapitulatif'};
+  return `<div class="stepper">${STEPS.map((s,i)=>`<span class="${i===cur?'on':''}">${L[s]}</span>`).join('')}</div>`; }
+function nav(){ const k=STEPS[cur];
+  if (k==='review') return `<div class="row"><button class="btn btn-secondary" onclick="go(-1)">Précédent</button><button class="btn" id="submit">Payer 210 € et m'inscrire</button></div>`;
+  if (k==='email' && !S.verified) return `<div class="row"><button class="btn btn-secondary" onclick="go(-1)">Précédent</button></div>`;
+  return `<div class="row"><button class="btn btn-secondary" onclick="go(-1)" ${cur?'':'style="visibility:hidden"'}>Précédent</button><button class="btn" onclick="tryNext()">Suivant</button></div>`; }
+function go(d){ cur=Math.max(0,cur+d); showErr=false; render(); }
+function valid(k){
+  if (k==='exam') return S.level && S.type && (S.type==='FULL' || (S.previousExamDate && S.previousExamId && S.slip));
+  if (k==='email') return S.verified;
+  if (k==='info') return S.gender && /^\+\d{8,}$/.test(S.phoneNumber) && S.birthDate && S.city && COUNTRIES.includes(S.country) && S.placeOfBirth && COUNTRIES.includes(S.birthCountry) && (!logged() || (S.firstName && S.lastName));
+  if (k==='documents') return S.documentType && S.document && (S.documentType==='PASSPORT' ? S.passportNumber && S.passportExpDate : S.birthCertIssueDate);
+  return true;
+}
+function tryNext(){ if (!valid(STEPS[cur])) { showErr=true; render(); return; } go(1); }
+const err = () => showErr ? `<p class="err" role="alert">Complétez les champs signalés pour continuer.</p>` : '';
+function bind(){ app.querySelectorAll('[formcontrolname]').forEach(el => {
+  const n = el.getAttribute('formcontrolname');
+  if (el.type==='checkbox') { el.checked = !!S[n]; el.addEventListener('change',()=>S[n]=el.checked); }
+  else { if (S[n]) el.value = S[n]; el.addEventListener('input',()=>S[n]=el.value); el.addEventListener('change',()=>S[n]=el.value); }
+}); }
+function upload(name){ return `<div class="upl" data-n="${name}">
+  <div class="drop" onclick="this.parentElement.querySelector('input.f').click()">Choisir un fichier ou le déposer ici<br><small>Taille maximale : 10 Mo</small></div>
+  <input type="file" class="f hidden" accept=".pdf,image/jpeg,image/png"><input type="file" class="hidden" accept="image/jpeg,image/png">
+  <div class="st">${S[name] ? '✅ '+S[name] : ''}</div></div>`; }
+function bindUploads(){ app.querySelectorAll('.upl').forEach(u => u.querySelector('input.f').addEventListener('change', e => {
+  const f=e.target.files[0]; if(!f) return; const st=u.querySelector('.st');
+  if (f.size>10*1024*1024){ st.innerHTML='<span role="alert" class="err">Le fichier dépasse 10 Mo.</span>'; return; }
+  st.innerHTML='<div role="progressbar" style="height:6px;background:#1d4ed8;width:50%"></div>';
+  setTimeout(()=>{ S[u.dataset.n]=f.name; st.innerHTML='✅ '+f.name+' <span>Fichier téléversé avec succès.</span>'; }, 800);
+})); }
+function picker(id, n){ return `<div class="picker"><input type="text" role="combobox" id="${id}" placeholder="Rechercher un pays" value="${S[n]||''}" autocomplete="off"><div class="list hidden" role="listbox"></div></div>`; }
+function bindPicker(id, n, onSet){
+  const inp=document.getElementById(id); if(!inp) return; const list=inp.nextElementSibling;
+  const show=()=>{ const t=inp.value.trim().toLowerCase(); const rows=COUNTRIES.filter(c=>c.toLowerCase().startsWith(t)||!t);
+    list.innerHTML=rows.map(c=>`<button type="button" role="option">${c}</button>`).join(''); list.classList.toggle('hidden',!rows.length);
+    list.querySelectorAll('button').forEach(b=>{ b.addEventListener('mousedown',e=>e.preventDefault()); b.addEventListener('click',()=>{ S[n]=b.textContent; inp.value=S[n]; list.classList.add('hidden'); onSet&&onSet(); }); }); };
+  inp.addEventListener('focus',show); inp.addEventListener('input',show);
+  inp.addEventListener('blur',()=>{ const ex=COUNTRIES.find(c=>c.toLowerCase()===inp.value.trim().toLowerCase()); if(ex){S[n]=ex;onSet&&onSet();} inp.value=S[n]||''; setTimeout(()=>list.classList.add('hidden'),100); });
+}
+
+function render(){
+  const k=STEPS[cur];
+  if (k==='exam'){
+    const T={FULL:'Examen complet (écrit + oral)',ORAL:'Oral seul',WRITTEN:'Écrit seul'};
+    app.innerHTML = stepper()+`<h3>Choix de l'examen</h3><p>Niveau d'examen</p>
+      <div class="choice">${['B1','B2'].map(l=>`<button type="button" class="${S.level===l?'sel':''}" data-l="${l}">${l}</button>`).join('')}</div>
+      <p>Type d'examen</p><div class="choice">${Object.keys(T).map(t=>`<button type="button" class="${S.type===t?'sel':''}" data-t="${t}">${T[t]}</button>`).join('')}</div>
+      ${S.type==='ORAL'||S.type==='WRITTEN'?`<div class="card"><b>Examen précédent</b><div class="grid">
+        <div><label for="previous-exam-date">Date de l'examen précédent *</label><input id="previous-exam-date" type="date" formcontrolname="previousExamDate"></div>
+        <div><label for="previous-exam-id">Numéro de l'examen précédent *</label><input id="previous-exam-id" type="text" formcontrolname="previousExamId"></div></div>
+        <p>Relevé de notes de l'examen précédent *</p>${upload('slip')}</div>`:''}`+err()+nav();
+    app.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.level=b.dataset.l;S.type='';render();});
+    app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{ if(!S.level) return; S.type=b.dataset.t;render();});
+    bind(); bindUploads();
+  }
+  if (k==='email'){
+    app.innerHTML = stepper()+`<h3>Votre e-mail</h3><p>Indiquez votre nom et votre e-mail pour recevoir un code de vérification.</p>`+
+      (S.otpSent ? `<div class="card">${S.email} <button type="button">Modifier l'e-mail</button></div>
+        <label for="otp-code">Code de vérification *</label><input id="otp-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+        <label><input type="checkbox" formcontrolname="rememberMe"> Se souvenir de moi</label><br>
+        <button class="btn" data-testid="otp-submit" type="button">Vérifier</button><div id="oe"></div>`
+      : `<div class="grid"><div><label for="es-firstName">Prénom *</label><input id="es-firstName" formcontrolname="firstName"></div>
+        <div><label for="es-lastName">Nom de famille *</label><input id="es-lastName" formcontrolname="lastName"></div></div>
+        <label for="es-email">Adresse e-mail *</label><input id="es-email" type="email" formcontrolname="email"><br><br>
+        <button class="btn" id="send" type="button">Recevoir mon code</button>`)+nav();
+    bind();
+    if (!S.otpSent) document.getElementById('send').onclick=()=>{
+      if(!S.firstName||!S.lastName||!/@/.test(S.email)) return; S.code=String(100000+Math.floor(Math.random()*900000)); window.__demoCode=S.code; S.otpSent=true;
+      setTimeout(()=>toast('📧 (Démo) Code reçu par e-mail : '+S.code), 700); render(); };
+    else app.querySelector('[data-testid=otp-submit]').onclick=()=>{
+      if (document.getElementById('otp-code').value===S.code){ S.verified=true; go(1); } else document.getElementById('oe').innerHTML='<p class="err" role="alert">Code invalide. Veuillez réessayer.</p>'; };
+  }
+  if (k==='info'){
+    app.innerHTML = stepper()+`<h3>Informations personnelles</h3><div class="grid">
+      ${logged()?`<div><label for="firstName">Prénom *</label><input id="firstName" formcontrolname="firstName"></div><div><label for="lastName">Nom de famille *</label><input id="lastName" formcontrolname="lastName"></div>`:''}
+      <div><label for="gender">Genre *</label><select id="gender" formcontrolname="gender"><option value="" disabled selected>Sélectionnez le genre</option><option value="M">M.</option><option value="F">Mme</option></select></div>
+      <div><label for="phoneNumber">Numéro de téléphone *</label><input id="phoneNumber" type="tel" formcontrolname="phoneNumber"></div>
+      <div><label for="birthDate">Date de naissance *</label><input id="birthDate" type="date" formcontrolname="birthDate"></div></div>
+      <div class="grid" style="margin-top:12px"><div><label for="city">Ville de résidence *</label><input id="city" type="text" formcontrolname="city"></div>
+      <div><label for="country">Pays de résidence *</label>${picker('country','country')}</div>
+      <div><label for="placeOfBirth">Lieu de naissance *</label><input id="placeOfBirth" type="text" formcontrolname="placeOfBirth"></div>
+      <div><label for="birthCountry">Pays de naissance *</label>${picker('birthCountry','birthCountry')}</div></div>`+err()+nav();
+    bind(); bindPicker('country','country',()=>{ if(!S.birthCountry){S.birthCountry=S.country; document.getElementById('birthCountry').value=S.country;} }); bindPicker('birthCountry','birthCountry');
+  }
+  if (k==='documents'){
+    app.innerHTML = stepper()+`<h3>Documents requis</h3><p>Type de document *</p>
+      <div class="choice"><button type="button" data-d="PASSPORT" class="${S.documentType==='PASSPORT'?'sel':''}">Passeport<br><small>Passeport valide avec au moins 6 mois de validité</small></button>
+      <button type="button" data-d="BIRTHCERT" class="${S.documentType==='BIRTHCERT'?'sel':''}">Acte de naissance<br><small>Acte de naissance officiel</small></button></div>
+      ${S.documentType==='PASSPORT'?`<div class="grid"><div><label for="passportNumber">Numéro de passeport *</label><input id="passportNumber" formcontrolname="passportNumber"></div>
+        <div><label for="passportExpDate">Date d'expiration du passeport *</label><input id="passportExpDate" type="date" formcontrolname="passportExpDate"></div></div>`:''}
+      ${S.documentType==='BIRTHCERT'?`<label for="birthCertIssueDate">Date de délivrance de l'acte de naissance *</label><input id="birthCertIssueDate" type="date" formcontrolname="birthCertIssueDate">`:''}
+      ${S.documentType?`<h4>Téléverser le document *</h4>${upload('document')}`:''}`+err()+nav();
+    app.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{S.documentType=b.dataset.d;render();});
+    bind(); bindUploads();
+  }
+  if (k==='review'){
+    app.innerHTML = stepper()+`<h3>Récapitulatif</h3><pre class="card" style="white-space:pre-wrap;font-size:12px">${JSON.stringify(S,null,1)}</pre>
+      <h4>Conditions générales</h4>
+      <label><input id="consent-regulations" type="checkbox" formcontrolname="acceptConditions"> J'accepte de me conformer au règlement des examens telc.</label>
+      ${[1,2,3].map(i=>`<label><input type="checkbox" formcontrolname="acceptConditions${i}"> Condition ${i+1}</label>`).join('')}
+      <p>Frais d'inscription : 210 EUR — Vous allez être redirigé vers la plateforme de paiement sécurisée.</p>`+nav();
+    bind();
+    document.getElementById('submit').onclick=()=>{
+      if (!(S.acceptConditions&&S.acceptConditions1&&S.acceptConditions2&&S.acceptConditions3)) { alert('Cochez chaque case pour confirmer votre inscription.'); return; }
+      window.__submittedFinal=true; sessionStorage.setItem('demoSubmitted','1'); app.innerHTML='<h2>(Démo) Redirection vers le paiement sécurisé…</h2>'; setTimeout(()=>{ location.href='/mock/payment?ref=53'; }, 600); };
+  }
+}
+
+if (/\/payment/.test(P)) { window.__submittedFinal = sessionStorage.getItem('demoSubmitted') === '1'; document.getElementById('app').innerHTML = '<h2>(Démo) Paiement sécurisé</h2><p>Montant : 210 EUR. Ici, sur le vrai site, vous entrez votre carte bancaire.</p>'; }
+else if (/\/auth\/login/.test(P)) login();
+else if (/\/registration\//.test(P)) fetch('/mock-api/web-api/open-sessions?from=page').then(r=>r.json()).then(l=>{ if (l.length) render(); else document.getElementById('app').innerHTML='<h2>Inscriptions fermées</h2><p>Les inscriptions pour cette session ne sont plus ouvertes. Consultez les sessions disponibles.</p><a href="/mock/">Voir les sessions disponibles</a>'; });
+else home();
+</script>
+</body>
+</html>

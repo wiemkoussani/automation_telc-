@@ -1,0 +1,19 @@
+name = "tedo-surveillant"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Vérification toutes les minutes, 24h/24
+[triggers]
+crons = ["* * * * *"]
+
+# Mémoire pour ne pas envoyer deux fois la même notification.
+# Remplacez l'id par celui affiché par : npx wrangler kv namespace create STATE
+[[kv_namespaces]]
+binding = "STATE"
+id = "d21c8b2267214ae8817103507733f521"
+
+# Niveau voulu par la cliente : alerte forte seulement s'il reste de la place,
+# et alerte « place libérée » si une place se libère (annulation).
+[vars]
+WANT = "B2"
+
